@@ -1,0 +1,1 @@
+"""IndexForge backend application package."""
