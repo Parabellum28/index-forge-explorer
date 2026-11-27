@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project architecture
+
+- Keep the IndexForge console as one client-side dashboard route with local view state; defer API requests and persisted data until a real FastAPI service is connected, so the frontend never implies unavailable data is real.
