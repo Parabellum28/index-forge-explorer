@@ -18,6 +18,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { API_BASE_URL } from "@/lib/api";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -51,7 +52,7 @@ const navigation: { label: DashboardView; icon: LucideIcon }[] = [
 
 function Dashboard() {
   const [activeView, setActiveView] = useState<DashboardView>("Overview");
-  const [apiUrl, setApiUrl] = useState("http://localhost:8000");
+  const [apiUrl, setApiUrl] = useState(API_BASE_URL);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);

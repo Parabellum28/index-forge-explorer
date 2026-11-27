@@ -28,7 +28,7 @@ No fabricated metrics.
 
 Show empty states until real API data is connected.
 
-Prepare integration with FastAPI at localhost:8000.
+Prepare integration with FastAPI at localhost:8001.
 
 Avoid unnecessary animations, complex charts and extra dependencies.
 
