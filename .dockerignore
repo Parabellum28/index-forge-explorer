@@ -1,0 +1,16 @@
+node_modules/
+.output/
+.wrangler/
+.git/
+.gitignore
+backend/
+data/
+*.log
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose.yml
+.dockerignore
+README.md
+AGENTS.md

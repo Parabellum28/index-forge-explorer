@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 384
     chroma_persist_dir: str = ""
     chroma_collection_name: str = "indexforge_chunks"
+    rrf_k: int = 60
+    rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_candidate_limit: int = 20
 
     @property
     def cors_origin_list(self) -> list[str]:

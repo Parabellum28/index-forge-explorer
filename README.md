@@ -1,48 +1,46 @@
-# Index Forge Explorer
+# IndexForge
 
-Create a minimal developer dashboard for IndexForge — Intelligent RAG Infrastructure.
+Intelligent RAG Infrastructure — a developer dashboard and FastAPI backend for document ingestion, semantic/BM25/hybrid retrieval, cross-encoder reranking, retrieval inspection and retrieval-quality evaluation.
 
-Use a dark navy theme with electric-blue accents, compact sidebar and clean technical typography.
+## Features
 
-Pages:
+- **Overview** — system status and document collections.
+- **Documents** — upload PDF, DOCX and TXT files; persisted originals, chunks and embeddings.
+- **Search** — semantic, keyword (BM25) and hybrid (RRF) retrieval with optional cross-encoder reranking.
+- **Retrieval Inspector** — similarity scores, source metadata and reranking results.
+- **Evaluation** — Precision@K, Recall@K and MRR metrics across all four retrieval strategies.
 
-Overview — system status and document collections.
+Built with React, TypeScript and TanStack Start on the frontend; FastAPI, ChromaDB, NumPy and Sentence Transformers on the backend. Components are reusable and responsive.
 
-Documents — upload PDF, DOCX and TXT files.
+## Docker
 
-Search — query input and retrieved document chunks.
+Run the full stack (frontend + backend) with Docker Compose:
 
-Retrieval Inspector — similarity scores, source metadata and reranking results.
+```sh
+cp .env.example .env   # optional; defaults work for local use
+docker compose up --build
+```
 
-Evaluation — Precision@K, Recall@K and MRR metrics.
+- Frontend: http://localhost:3000
+- Backend API: http://localhost:8001 (`/health`, `/docs`)
 
-Use React and TypeScript. Keep components reusable and responsive.
+`VITE_API_BASE_URL` is baked into the frontend image at build time — set it in `.env` before building if the backend is reachable under a different origin.
 
-Important:
+### Persistence
 
-Frontend only; no backend or database.
+Two named volumes keep all state across container restarts:
 
-No authentication or payment features.
+- `indexforge-data` → `DATA_DIR=/data` (originals, chunks, NumPy embeddings, ChromaDB, BM25 index, evaluation datasets/results)
+- `indexforge-hf-cache` → `HF_HOME=/hf-cache` (Sentence Transformers / Cross-Encoder model downloads)
 
-No fabricated metrics.
+### Individual images
 
-Show empty states until real API data is connected.
+```sh
+docker build -t indexforge-backend ./backend
+docker build -t indexforge-frontend .
+```
 
-Prepare integration with FastAPI at localhost:8001.
-
-Avoid unnecessary animations, complex charts and extra dependencies.
-
-Generate only the essential screens. Prioritize simplicity and low implementation complexity.
-
-This project was built with [Lovable](https://lovable.dev).
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/bfaa8b84-230a-4137-9e42-f96fd6a9dae2).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+The backend image listens on port 8001; the frontend image serves the Nitro node-server bundle on port 3000.
 
 ## Development
 
