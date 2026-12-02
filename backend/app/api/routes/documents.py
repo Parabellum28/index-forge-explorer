@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.core.config import Settings, get_settings
 from app.schemas.documents import DocumentListResponse, DocumentUploadResponse
-from app.services.ingestion import IngestionError, ingest_document
+from app.services.ingestion import IngestionError, delete_document, ingest_document
 from app.services.storage import list_document_records
 
 router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
@@ -35,3 +35,11 @@ async def upload_document(
 @router.get("", response_model=DocumentListResponse)
 def list_documents(settings: Settings = Depends(get_settings)) -> DocumentListResponse:
     return DocumentListResponse(documents=list_document_records(settings))
+
+
+@router.delete("/{document_id}", status_code=204)
+def remove_document(document_id: str, settings: Settings = Depends(get_settings)) -> None:
+    try:
+        delete_document(document_id, settings)
+    except IngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

@@ -72,6 +72,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-status-offline: var(--status-offline);
   --color-status-info: var(--status-info);
+  --color-status-online: var(--status-online);
   --font-sans: var(--font-interface);
   --font-mono: var(--font-technical);
 }
@@ -114,6 +115,7 @@
   --sidebar-ring: oklch(0.74 0.16 244);
   --status-offline: oklch(0.76 0.14 25);
   --status-info: oklch(0.76 0.12 185);
+  --status-online: oklch(0.78 0.15 155);
 }
 
 .dark {
@@ -152,6 +154,7 @@
   --sidebar-ring: oklch(0.74 0.16 244);
   --status-offline: oklch(0.76 0.14 25);
   --status-info: oklch(0.76 0.12 185);
+  --status-online: oklch(0.78 0.15 155);
 }
 
 @layer base {

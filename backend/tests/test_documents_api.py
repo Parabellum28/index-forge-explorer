@@ -99,3 +99,72 @@ def test_blank_pdf_does_not_claim_ocr(client: TestClient) -> None:
     detail = response.json()["detail"]
     assert "OCR" in detail
     assert "not OCR-processed" in detail
+
+
+def _upload_txt(client: TestClient, name: str, content: bytes) -> dict:
+    response = client.post(
+        UPLOAD_URL,
+        files={"file": (name, content, "text/plain")},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_delete_document_removes_all_persisted_data(client: TestClient, data_dir: Path) -> None:
+    payload = _upload_txt(client, "doomed.txt", b"delete me completely")
+    document_id = payload["id"]
+
+    originals = data_dir / "originals" / document_id
+    assert originals.exists()
+    assert (data_dir / "documents" / f"{document_id}.json").exists()
+    assert (data_dir / "chunks" / f"{document_id}.json").exists()
+
+    response = client.delete(f"{LIST_URL}/{document_id}")
+    assert response.status_code == 204
+
+    assert not originals.exists()
+    assert not (data_dir / "documents" / f"{document_id}.json").exists()
+    assert not (data_dir / "chunks" / f"{document_id}.json").exists()
+    assert not (data_dir / "embeddings" / f"{document_id}.npy").exists()
+    assert not (data_dir / "embeddings" / f"{document_id}.json").exists()
+
+    listed = client.get(LIST_URL)
+    assert listed.status_code == 200
+    assert all(item["id"] != document_id for item in listed.json()["documents"])
+
+
+def test_delete_document_removes_from_keyword_search(client: TestClient) -> None:
+    payload = _upload_txt(client, "keyword-target.txt", b"zephyrquasar uniquekeyword")
+    other = _upload_txt(client, "keyword-other.txt", b"unrelated content")
+
+    before = client.post("/api/v1/search/keyword", json={"query": "uniquekeyword", "top_k": 5})
+    assert before.status_code == 200
+    assert any(m["document_id"] == payload["id"] for m in before.json()["results"])
+
+    response = client.delete(f"{LIST_URL}/{payload['id']}")
+    assert response.status_code == 204
+
+    after = client.post("/api/v1/search/keyword", json={"query": "uniquekeyword", "top_k": 5})
+    assert after.status_code == 200
+    assert all(m["document_id"] != payload["id"] for m in after.json()["results"])
+    assert any(m["document_id"] == other["id"] for m in after.json()["results"]) is False
+
+
+def test_delete_missing_document_returns_404(client: TestClient) -> None:
+    response = client.delete(f"{LIST_URL}/00000000-0000-0000-0000-000000000000")
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+
+
+def test_delete_does_not_affect_other_documents(client: TestClient, data_dir: Path) -> None:
+    first = _upload_txt(client, "first.txt", b"alpha content")
+    second = _upload_txt(client, "second.txt", b"beta content")
+
+    response = client.delete(f"{LIST_URL}/{first['id']}")
+    assert response.status_code == 204
+
+    listed = client.get(LIST_URL)
+    remaining = {item["id"] for item in listed.json()["documents"]}
+    assert first["id"] not in remaining
+    assert second["id"] in remaining
+    assert (data_dir / "chunks" / f"{second['id']}.json").exists()

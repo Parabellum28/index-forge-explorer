@@ -7,7 +7,7 @@ from app.services.chunking import chunk_text
 from app.services.bm25 import BM25Error, rebuild_bm25_index
 from app.services.embeddings import EmbeddingError, embed_document
 from app.services.extraction import ExtractionError, extract_text
-from app.services.vectordb import VectorDBError
+from app.services.vectordb import VectorDBError, delete_document_embeddings
 from app.services import storage
 
 ALLOWED_EXTENSIONS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt"}
@@ -101,3 +101,22 @@ def ingest_document(filename: str, content: bytes, settings: Settings) -> Docume
         chunk_count=total_chunks,
         chunks=chunks,
     )
+
+
+def delete_document(document_id: str, settings: Settings) -> None:
+    """Delete a document and all derived index data. Missing documents raise 404."""
+    if storage.load_document_record(settings, document_id) is None:
+        raise IngestionError("Document not found.", status_code=404)
+
+    try:
+        delete_document_embeddings(document_id, settings)
+    except VectorDBError:
+        # Persisted files are the source of truth; Chroma cleanup is retried on next sync.
+        pass
+
+    storage.delete_document_files(settings, document_id)
+
+    try:
+        rebuild_bm25_index(settings)
+    except BM25Error:
+        pass

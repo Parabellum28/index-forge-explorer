@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     rrf_k: int = 60
     rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_candidate_limit: int = 20
+    llm_provider: str = "openai"
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 30.0
+    llm_max_context_chars: int = 12000
 
     @property
     def cors_origin_list(self) -> list[str]:

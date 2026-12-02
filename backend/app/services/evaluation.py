@@ -68,9 +68,11 @@ def validate_queries(queries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 f"Query at position {index + 1} is empty.", status_code=400
             )
         relevant = item.get("relevant_chunk_ids")
-        if not isinstance(relevant, list) or not relevant:
+        if relevant is None:
+            relevant = []
+        if not isinstance(relevant, list):
             raise EvaluationError(
-                f"Query '{query}' has no relevant chunk labels.", status_code=400
+                f"Query '{query}' has invalid relevant chunk labels.", status_code=400
             )
         chunk_ids = [str(chunk_id) for chunk_id in relevant]
         if any(not chunk_id.strip() for chunk_id in chunk_ids):
@@ -133,6 +135,13 @@ def load_dataset(settings: Settings, dataset_id: str) -> dict[str, Any]:
     return dataset
 
 
+def delete_dataset(dataset_id: str, settings: Settings) -> None:
+    path = datasets_dir(settings) / f"{dataset_id}.json"
+    if not path.exists():
+        raise EvaluationError("Evaluation dataset not found.", status_code=404)
+    path.unlink()
+
+
 def precision_at_k(retrieved: list[str], relevant: set[str], k: int) -> float:
     return len(set(retrieved[:k]) & relevant) / k
 
@@ -168,6 +177,128 @@ def _retrieve(strategy: str, query: str, settings: Settings, k: int) -> list[str
     return [match["chunk_id"] for match in matches]
 
 
+def iter_indexed_chunks(settings: Settings) -> list[Any]:
+    """Return every persisted chunk record — the canonical ID source for evaluation."""
+    chunks: list[Any] = []
+    for document in storage.list_document_records(settings):
+        chunks.extend(storage.load_chunk_records(settings, document.id) or [])
+    return chunks
+
+
+def indexed_chunk_ids(settings: Settings) -> set[str]:
+    return {chunk.id for chunk in iter_indexed_chunks(settings)}
+
+
+def resolve_labels(
+    labels: list[str], indexed_ids: set[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """Resolve ground-truth labels to canonical full chunk IDs.
+
+    Exact matches are kept. A label that is a unique prefix of exactly one
+    indexed chunk ID (e.g. a truncated display ID) is resolved to that ID.
+    Returns (resolved_ids, missing_labels, warnings).
+    """
+    resolved: list[str] = []
+    missing: list[str] = []
+    warnings: list[str] = []
+    for label in labels:
+        cleaned = label.strip()
+        if not cleaned:
+            missing.append(label)
+            warnings.append("Empty chunk id label was ignored.")
+            continue
+        if cleaned in indexed_ids:
+            resolved.append(cleaned)
+            continue
+        matches = [cid for cid in indexed_ids if cid.startswith(cleaned)]
+        if len(matches) == 1:
+            resolved.append(matches[0])
+            warnings.append(
+                f"Label '{cleaned}' resolved to full chunk id '{matches[0]}'."
+            )
+            continue
+        missing.append(cleaned)
+        if len(matches) > 1:
+            warnings.append(
+                f"Label '{cleaned}' is ambiguous — it prefixes {len(matches)} indexed chunks."
+            )
+        else:
+            warnings.append(
+                f"Ground-truth chunk id '{cleaned}' does not exist in the current index."
+            )
+    # Deduplicate while preserving order.
+    seen: set[str] = set()
+    unique_resolved = [cid for cid in resolved if not (cid in seen or seen.add(cid))]
+    return unique_resolved, missing, warnings
+
+
+def list_indexed_chunks(settings: Settings) -> list[dict[str, Any]]:
+    """Serialized view of all indexed chunks for ground-truth relabelling."""
+    return [
+        {
+            "chunk_id": chunk.id,
+            "document_id": chunk.document_id,
+            "filename": chunk.filename,
+            "file_type": chunk.file_type,
+            "chunk_index": chunk.chunk_index,
+            "total_chunks": chunk.total_chunks,
+            "text": chunk.text,
+        }
+        for chunk in iter_indexed_chunks(settings)
+    ]
+
+
+def load_dataset_full(settings: Settings, dataset_id: str) -> dict[str, Any]:
+    return load_dataset(settings, dataset_id)
+
+
+def append_query(
+    dataset_id: str,
+    query: str,
+    relevant_chunk_ids: list[str],
+    settings: Settings,
+) -> dict[str, Any]:
+    """Append a query to a dataset. Duplicate question text is rejected."""
+    dataset = load_dataset(settings, dataset_id)
+    clean_query = query.strip()
+    if not clean_query:
+        raise EvaluationError("Query text is required.", status_code=400)
+    existing = {
+        str(item.get("query") or "").strip().lower()
+        for item in dataset.get("queries") or []
+    }
+    if clean_query.lower() in existing:
+        raise EvaluationError(
+            f"Query '{clean_query}' already exists in this dataset.", status_code=409
+        )
+    normalized = validate_queries(
+        [{"query": clean_query, "relevant_chunk_ids": list(relevant_chunk_ids or [])}]
+    )
+    dataset["queries"].append(normalized[0])
+    dataset["updated_at"] = _now()
+    path = datasets_dir(settings) / f"{dataset['id']}.json"
+    path.write_text(json.dumps(dataset, indent=2), encoding="utf-8")
+    return dataset
+
+
+def update_dataset(
+    dataset_id: str,
+    name: str | None,
+    queries: list[dict[str, Any]],
+    settings: Settings,
+) -> dict[str, Any]:
+    """Rewrite a dataset's labels (used for relabelling against the live index)."""
+    dataset = load_dataset(settings, dataset_id)
+    normalized = validate_queries(queries)
+    dataset["queries"] = normalized
+    if name is not None and name.strip():
+        dataset["name"] = name.strip()
+    dataset["updated_at"] = _now()
+    path = datasets_dir(settings) / f"{dataset['id']}.json"
+    path.write_text(json.dumps(dataset, indent=2), encoding="utf-8")
+    return dataset
+
+
 def _query_metrics(
     retrieved: list[str], relevant_ids: list[str], k: int
 ) -> dict[str, float]:
@@ -188,11 +319,23 @@ def run_evaluation(
     dataset = load_dataset(settings, dataset_id)
     queries = dataset["queries"]
 
+    indexed_ids = indexed_chunk_ids(settings)
+    all_warnings: list[str] = []
+
     per_query: list[dict[str, Any]] = []
     totals = {strategy: {"precision_at_k": 0.0, "recall_at_k": 0.0, "mrr": 0.0} for strategy in STRATEGIES}
 
     for item in queries:
-        relevant_ids = item["relevant_chunk_ids"]
+        relevant_ids, missing_ids, label_warnings = resolve_labels(
+            item["relevant_chunk_ids"], indexed_ids
+        )
+        for warning in label_warnings:
+            all_warnings.append(f"Query '{item['query']}': {warning}")
+        if not relevant_ids:
+            all_warnings.append(
+                f"Query '{item['query']}' has no valid relevant chunk ids in the current index; "
+                "its metrics will be zero."
+            )
         strategies: dict[str, Any] = {}
         for strategy in STRATEGIES:
             retrieved = _retrieve(strategy, item["query"], settings, k)
@@ -207,6 +350,7 @@ def run_evaluation(
             {
                 "query": item["query"],
                 "relevant_chunk_ids": relevant_ids,
+                "missing_chunk_ids": missing_ids,
                 "strategies": strategies,
             }
         )
@@ -226,6 +370,7 @@ def run_evaluation(
         "strategies": list(STRATEGIES),
         "per_query": per_query,
         "aggregate": aggregate,
+        "warnings": all_warnings,
         "created_at": _now(),
     }
     path = results_dir(settings) / f"{report['id']}.json"

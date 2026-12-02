@@ -110,6 +110,19 @@ def index_document_embeddings(
     return len(pending)
 
 
+def delete_document_embeddings(document_id: str, settings: Settings) -> int:
+    """Remove all ChromaDB vectors belonging to a document. Returns deleted count."""
+    collection = get_collection(settings)
+    try:
+        result = collection.get(where={"document_id": document_id})
+        ids = result.get("ids") or []
+        if ids:
+            collection.delete(ids=ids)
+        return len(ids)
+    except Exception as exc:
+        raise VectorDBError("Failed to delete document vectors from ChromaDB.", status_code=500) from exc
+
+
 def sync_existing_embeddings(settings: Settings) -> int:
     """Index any NumPy-backed embeddings that are not yet in ChromaDB."""
     added = 0

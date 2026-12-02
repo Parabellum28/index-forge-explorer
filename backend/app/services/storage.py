@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 
 from app.core.config import Settings
@@ -70,6 +71,19 @@ def load_chunk_records(settings: Settings, document_id: str) -> list[ChunkRecord
         return None
     payload = json.loads(path.read_text(encoding="utf-8"))
     return [ChunkRecord.model_validate(item) for item in payload]
+
+def delete_document_files(settings: Settings, document_id: str) -> None:
+    """Remove all persisted files for a document. Missing files are ignored."""
+    originals = originals_dir(settings) / document_id
+    if originals.exists():
+        shutil.rmtree(originals, ignore_errors=True)
+    for path in (
+        documents_dir(settings) / f"{document_id}.json",
+        chunks_dir(settings) / f"{document_id}.json",
+        embeddings_dir(settings) / f"{document_id}.npy",
+        embeddings_dir(settings) / f"{document_id}.json",
+    ):
+        path.unlink(missing_ok=True)
 
 
 def list_document_records(settings: Settings) -> list[DocumentRecord]:
